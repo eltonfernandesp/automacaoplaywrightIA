@@ -107,6 +107,14 @@
               <input id="projectRoot" type="text" placeholder="C:\\Repos\\meu-projeto-playwright" />
             </span>
           </label>
+          <label>
+            Runner dos testes
+            <select id="runner">
+              <option value="auto">Automatico (detecta pelo projeto)</option>
+              <option value="cucumber">Cucumber (npx cucumber-js)</option>
+              <option value="playwright-bdd">playwright-bdd (npx bddgen &amp;&amp; npx playwright test)</option>
+            </select>
+          </label>
           <div class="wide project-check">
             <button id="btnProjectCheck" type="button" class="ghost">Verificar projeto</button>
             <span class="hint">Confere package.json, Cucumber, Playwright e hooks. O que faltar e criado ao gerar os artefatos.</span>

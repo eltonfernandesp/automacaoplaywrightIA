@@ -360,7 +360,15 @@ class CopilotReviewService {
       throw new Error('Identificador de sessao invalido para revisao.');
     }
 
-    const settings = this.settings;
+    const settings = { ...this.settings };
+    if (artifacts?.runner === 'playwright-bdd') {
+      // Sem cucumber-js: a validacao equivalente e o proprio `npx bddgen`.
+      settings.dryRun = false;
+      settings.extraInstructions = [
+        settings.extraInstructions,
+        'O projeto usa playwright-bdd (nao @cucumber/cucumber): steps com createBdd() de "playwright-bdd", fixtures ({ page }) em vez de this, sem hooks do Cucumber.',
+      ].filter(Boolean).join('\n');
+    }
     const normalized = { ...safeArtifacts, supportDir: safeArtifacts.supportDir || safeArtifacts.pagesDir };
     this.#editableDirs(projectRoot, normalized, settings);
     const effectiveMode = String(mode || settings.mode || Mode.AUTO).toLowerCase();
@@ -529,7 +537,7 @@ class CopilotReviewService {
     const featureStartLine = feature.slice(0, start).split('\n').length;
     const pendingLines = artifacts.featureStepsFile
       ? fs.readFileSync(validatePathContainment(projectRoot, artifacts.featureStepsFile), 'utf8').split(/\r?\n/)
-        .flatMap((line, index) => /^\s*return\s+(['"])pending\1\s*;?\s*$/.test(line) ? [index + 1] : [])
+        .flatMap((line, index) => /^\s*(?:return\s+(['"])pending\1|throw\s+new\s+Error\(\s*(['"])pending\2\s*\))\s*;?\s*$/.test(line) ? [index + 1] : [])
       : null;
     return { featureStartLine, featureEndLine: feature.split('\n').length, pendingLines };
   }

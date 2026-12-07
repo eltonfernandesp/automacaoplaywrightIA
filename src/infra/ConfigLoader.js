@@ -10,6 +10,7 @@ const DEFAULT_CONFIG = Object.freeze({
   language: 'en',
   browserChannel: process.platform === 'win32' ? 'msedge' : 'chrome',
   browserExecutablePath: '',
+  runner: 'auto',
   headless: false,
   output: {
     projectRoot: '',

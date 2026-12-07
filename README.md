@@ -461,6 +461,20 @@ hooks que fornecem `this.page`. Ao **gerar**, o que faltar e criado sem sobrescr
 - `cucumber.json` com `paths` e `require` apontando para hooks e steps;
 - `tests/support/hooks.js` (abre o Chromium, expoe `this.page`, tira print em falhas).
 
+### Runner: Cucumber ou playwright-bdd
+
+O campo **Runner dos testes** define como os steps sao gerados e como o projeto e preparado
+(em `Automatico`, detecta `playwright-bdd` no `package.json`/`playwright.config`; senao usa Cucumber):
+
+| Runner | Steps | Preparacao criada | Executar |
+|---|---|---|---|
+| `cucumber` | `@cucumber/cucumber`, `this.page` | `cucumber.json` + `tests/support/hooks.js` | `npm test` / `npx cucumber-js` |
+| `playwright-bdd` | `createBdd()`, fixture `{ page }` | `playwright.config.js` com `defineBddConfig` | `npx bddgen && npx playwright test` |
+
+No `playwright-bdd` a dependencia e `playwright-bdd@^9` + `@playwright/test` (o v8 nao funciona com Playwright >= 1.60).
+Adicione `.features-gen/` ao `.gitignore` do projeto. A validacao `cucumber-js --dry-run` da revisao so vale
+para o Cucumber; no `playwright-bdd` o equivalente e o proprio `npx bddgen`.
+
 A ferramenta **nao instala pacotes**: ao final ela mostra `npm install` e, se faltar o navegador da versao
 do Playwright, `npx playwright install chromium`. Depois execute `npm test` (ou `npx cucumber-js`).
 Variaveis dos hooks: `HEADED=1` (janela visivel) e `BROWSER_CHANNEL=chrome|msedge`.

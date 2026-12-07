@@ -68,7 +68,8 @@ class StepDefinitionGenerator {
    * @param {string} deps.catalogImport caminho de import do SelectorCatalog
    * @param {string} deps.generatedPageImport caminho de import do GeneratedPage
    */
-  constructor({ stepRepository, catalogImport, generatedPageImport, urlCatalogImport = '' }) {
+  constructor({ stepRepository, catalogImport, generatedPageImport, urlCatalogImport = '', runner = 'cucumber' }) {
+    this.runner = runner;
     this.stepRepository = stepRepository;
     this.catalogImport = catalogImport;
     this.generatedPageImport = generatedPageImport;
@@ -149,7 +150,9 @@ class StepDefinitionGenerator {
       '// Arquivo gerado pelo Skill Recorder cucumber.',
       '// Steps genericos e reutilizaveis. Toda a logica de interacao vive em GeneratedPage,',
       '// evitando duplicacao entre steps e Page Objects.',
-      "const { Given, When, Then } = require('@cucumber/cucumber');",
+      ...(this.runner === 'playwright-bdd'
+        ? ["const { createBdd } = require('playwright-bdd');", 'const { Given, When, Then } = createBdd();']
+        : ["const { Given, When, Then } = require('@cucumber/cucumber');"]),
       `const GeneratedPage = require('${this.generatedPageImport}');`,
       `const SelectorCatalog = require('${this.catalogImport}');`,
       ...(this.urlCatalogImport ? [`const UrlCatalog = require('${this.urlCatalogImport}');`] : []),
@@ -186,14 +189,20 @@ class StepDefinitionGenerator {
   #renderStep({ expression, type, implementation }, append = false) {
     const keyword = KEYWORD_BY_TYPE[type] || 'When';
     const params = implementation.params.join(', ');
-    const register = append ? `require('@cucumber/cucumber').${keyword}` : keyword;
-    const body = implementation.body.map((line) =>
-      append && type === 'navigateNamed'
+    const bdd = this.runner === 'playwright-bdd';
+    const register = !append ? keyword
+      : bdd ? `require('playwright-bdd').createBdd().${keyword}` : `require('@cucumber/cucumber').${keyword}`;
+    const body = implementation.body.map((line) => {
+      let result = append && type === 'navigateNamed'
         ? line.replace('UrlCatalog.resolve', `require('${this.urlCatalogImport}').resolve`)
-        : line
-    );
+        : line;
+      // playwright-bdd nao tem World: o Page vem da fixture { page } do Playwright Test.
+      if (bdd) result = result.replace(/pageObject\(this\)/g, 'pageObject({ page })');
+      return result;
+    });
+    const signature = bdd ? ['{ page }', ...(params ? [params] : [])].join(', ') : params;
     return [
-      `${register}('${expression.replace(/'/g, "\\'")}', async function (${params}) {`,
+      `${register}('${expression.replace(/'/g, "\\'")}', async function (${signature}) {`,
       ...body.map((line) => `  ${line}`),
       '});',
       '',

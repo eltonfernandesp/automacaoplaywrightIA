@@ -67,6 +67,7 @@ const ui = {
   copilotEnabled: el('copilotEnabled'),
   copilotMode: el('copilotMode'),
   copilotAi: el('copilotAi'),
+  runner: el('runner'),
   btnReview: el('btnReview'),
   btnValidateReview: el('btnValidateReview'),
   reviewStatus: el('reviewStatus'),
@@ -342,6 +343,7 @@ function applyConfig(config) {
   ui.copilotEnabled.checked = config.copilotReview?.enabled !== false;
   ui.copilotMode.value = config.copilotReview?.mode || 'auto';
   ui.copilotAi.value = config.copilotReview?.ai || 'auto';
+  ui.runner.value = config.runner || 'auto';
 }
 
 function escapeHtml(value) {
@@ -363,10 +365,10 @@ async function refresh() {
 
 async function renderProjectCheck() {
   try {
-    const { checks } = await api.projectCheck();
+    const { checks, runner } = await api.projectCheck();
     const icons = { ok: 'OK', missing: 'FALTA', warn: 'ATENCAO' };
     const classes = { ok: 'reused', missing: 'pending', warn: 'pending' };
-    ui.projectCheck.innerHTML = checks.map(
+    ui.projectCheck.innerHTML = `<div class="reused">Runner: ${escapeHtml(runner)}</div>` + checks.map(
       (item) => `<div class="${classes[item.status]}">[${icons[item.status]}] ${escapeHtml(item.label)}${item.detail ? ` &mdash; ${escapeHtml(item.detail)}` : ''}</div>`
     ).join('');
   } catch (error) {
@@ -378,6 +380,7 @@ async function persistProjectRoot() {
   await api.saveConfig({
     language: ui.language.value,
     browserChannel: ui.browserChannel.value,
+    runner: ui.runner.value,
     output: { projectRoot: ui.projectRoot.value.trim() },
     copilotReview: { enabled: ui.copilotEnabled.checked, mode: ui.copilotMode.value, ai: ui.copilotAi.value },
   });
@@ -495,7 +498,7 @@ function renderReport(result) {
     ...(result.setup?.created || []).map((file) => `<div class="file">+ projeto: ${escapeHtml(file)} criado (necessario para executar)</div>`),
     ...(result.setup?.modified || []).map((file) => `<div class="reused">projeto: ${escapeHtml(file)} atualizado (itens ausentes adicionados)</div>`),
     ...(result.setup?.warnings || []).map((text) => `<div class="pending">${escapeHtml(text)}</div>`),
-    ...(result.setup?.installCommand ? [`<div class="pending">Execute no projeto: <b>${escapeHtml(result.setup.installCommand)}</b> e depois <b>npx cucumber-js</b></div>`] : []),
+    ...(result.setup?.installCommand ? [`<div class="pending">Execute no projeto: <b>${escapeHtml(result.setup.installCommand)}</b> e depois <b>${result.runner === 'playwright-bdd' ? 'npx bddgen &amp;&amp; npx playwright test' : 'npx cucumber-js'}</b></div>`] : []),
   ];
   ui.report.innerHTML = [...target, ...files, ...setup, ...envUrls, ...keptLabels, ...migrated, ...kept, ...reused, ...pending].join('') || 'Sem detalhes.';
 }
@@ -567,6 +570,11 @@ function bind() {
     await persistProjectRoot().catch(() => undefined);
     await loadFeatureList();
     scheduleFeatureLookup();
+    renderProjectCheck();
+  });
+
+  ui.runner.addEventListener('change', async () => {
+    await persistProjectRoot().catch(() => undefined);
     renderProjectCheck();
   });
 

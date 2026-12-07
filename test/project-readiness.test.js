@@ -78,3 +78,41 @@ test('nao sobrescreve hooks existentes sem this.page, package.json invalido nem 
   const checks = new ProjectReadiness({ projectRoot: bdd }).check();
   assert.equal(status(checks, 'bdd'), 'warn');
 });
+
+test('runner playwright-bdd: cria package.json, playwright.config.js e nao exige hooks', (t) => {
+  const root = project(t);
+  const readiness = new ProjectReadiness({ projectRoot: root, runner: 'playwright-bdd' });
+  const before = readiness.check();
+  assert.equal(status(before, 'bdd'), 'missing');
+  assert.equal(status(before, 'hooks'), undefined);
+
+  const result = readiness.ensure();
+  assert.deepEqual(result.created.sort(), ['package.json', 'playwright.config.js']);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.test, 'bddgen && playwright test');
+  assert.ok(pkg.devDependencies['playwright-bdd'] && pkg.devDependencies['@playwright/test']);
+  const config = fs.readFileSync(path.join(root, 'playwright.config.js'), 'utf8');
+  assert.match(config, /defineBddConfig/);
+  new vm.Script(Module.wrap(config));
+  assert.equal(fs.existsSync(path.join(root, 'tests/support/hooks.js')), false);
+  assert.equal(readiness.check().ready, true);
+});
+
+test('playwright.config existente sem defineBddConfig nao e sobrescrito', (t) => {
+  const root = project(t, { 'playwright.config.ts': 'export default {};' });
+  const result = new ProjectReadiness({ projectRoot: root, runner: 'playwright-bdd' }).ensure();
+  assert.equal(fs.readFileSync(path.join(root, 'playwright.config.ts'), 'utf8'), 'export default {};');
+  assert.equal(fs.existsSync(path.join(root, 'playwright.config.js')), false);
+  assert.ok(result.warnings.some((text) => /defineBddConfig/.test(text)));
+});
+
+test('detectRunner: respeita a escolha e detecta playwright-bdd pelo projeto', (t) => {
+  assert.equal(ProjectReadiness.detectRunner('/nao/existe', 'playwright-bdd'), 'playwright-bdd');
+  assert.equal(ProjectReadiness.detectRunner('/nao/existe', 'auto'), 'cucumber');
+  const bdd = project(t, { 'package.json': JSON.stringify({ devDependencies: { 'playwright-bdd': '^9.0.0' } }) });
+  assert.equal(ProjectReadiness.detectRunner(bdd, 'auto'), 'playwright-bdd');
+  const viaConfig = project(t, { 'playwright.config.ts': 'defineBddConfig({})' });
+  assert.equal(ProjectReadiness.detectRunner(viaConfig, 'auto'), 'playwright-bdd');
+  const cucumber = project(t, { 'package.json': JSON.stringify({ devDependencies: { '@cucumber/cucumber': '^11.0.0' } }) });
+  assert.equal(ProjectReadiness.detectRunner(cucumber, 'auto'), 'cucumber');
+});

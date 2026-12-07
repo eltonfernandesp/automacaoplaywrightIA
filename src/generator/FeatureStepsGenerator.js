@@ -36,10 +36,10 @@ class FeatureStepsGenerator {
    * @param {string} params.pageImport caminho de import do Page a partir do arquivo de steps
    * @returns {{content: string, added: string[]}}
    */
-  render({ existingContent, definitions, pageClass, pageImport }) {
+  render({ existingContent, definitions, pageClass, pageImport, runner = 'cucumber' }) {
     const existing = existingContent === null || existingContent === undefined ? null : String(existingContent);
     const missing = definitions.filter((item) => !existing || !existing.includes(`'${this.#escape(item.expression)}'`));
-    const blocks = missing.map((item) => this.#renderPending(item));
+    const blocks = missing.map((item) => this.#renderPending(item, runner));
 
     if (existing !== null) {
       if (!blocks.length) return { content: existing, added: [] };
@@ -52,7 +52,11 @@ class FeatureStepsGenerator {
     const lines = [
       "'use strict';",
       '',
-      ...(used.length ? [`const { ${used.join(', ')} } = require('@cucumber/cucumber');`] : []),
+      ...(used.length
+        ? runner === 'playwright-bdd'
+          ? ["const { createBdd } = require('playwright-bdd');", `const { ${used.join(', ')} } = createBdd();`]
+          : [`const { ${used.join(', ')} } = require('@cucumber/cucumber');`]
+        : []),
       `const ${pageClass} = require('${pageImport}');`,
       '',
       ...(blocks.length ? [blocks.join('\n\n'), ''] : []),
@@ -64,10 +68,18 @@ class FeatureStepsGenerator {
     return String(expression).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   }
 
-  #renderPending({ keyword, expression }) {
+  #renderPending({ keyword, expression }, runner) {
     const count = (expression.match(/\{(?:string|int|float|word)\}/g) || []).length;
-    const params = Array.from({ length: count }, (_, index) => `arg${index + 1}`).join(', ');
-    return [`${keyword}('${this.#escape(expression)}', async function (${params}) {`, "  return 'pending';", '});'].join('\n');
+    const params = Array.from({ length: count }, (_, index) => `arg${index + 1}`);
+    if (runner === 'playwright-bdd') {
+      // playwright-bdd: sem World; o step pendente falha ate ser implementado.
+      return [
+        `${keyword}('${this.#escape(expression)}', async function (${['{ page }', ...params].join(', ')}) {`,
+        "  throw new Error('pending');",
+        '});',
+      ].join('\n');
+    }
+    return [`${keyword}('${this.#escape(expression)}', async function (${params.join(', ')}) {`, "  return 'pending';", '});'].join('\n');
   }
 }
 

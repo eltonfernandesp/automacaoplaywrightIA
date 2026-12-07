@@ -13,6 +13,13 @@ const CUCUMBER_CONFIG_FILES = [
   'cucumber.json', 'cucumber.js', 'cucumber.cjs', 'cucumber.mjs', 'cucumber.yaml', 'cucumber.yml',
 ];
 const HOOKS_MARKER = 'Skill Recorder cucumber';
+const BDD_PACKAGE = 'playwright-bdd';
+const BDD_VERSION = '^9.0.0';
+const PLAYWRIGHT_TEST_PACKAGE = '@playwright/test';
+const PLAYWRIGHT_CONFIG_FILES = [
+  'playwright.config.ts', 'playwright.config.js', 'playwright.config.mjs', 'playwright.config.cjs', 'playwright.config.mts', 'playwright.config.cts',
+];
+const RUNNERS = Object.freeze(['cucumber', 'playwright-bdd']);
 
 const toPosix = (value) => String(value).replace(/\\/g, '/');
 
@@ -31,12 +38,41 @@ class ProjectReadiness {
    * @param {string} [options.stepsDir]
    * @param {object} [options.logger]
    */
-  constructor({ projectRoot, supportDir = 'tests/support', featureDir = 'tests/features', stepsDir = 'tests/step_definitions', logger } = {}) {
+  constructor({ projectRoot, supportDir = 'tests/support', featureDir = 'tests/features', stepsDir = 'tests/step_definitions', logger, runner = 'cucumber' } = {}) {
     this.projectRoot = projectRoot;
+    this.runner = RUNNERS.includes(runner) ? runner : 'cucumber';
     this.supportDir = toPosix(supportDir);
     this.featureDir = toPosix(featureDir);
     this.stepsDir = toPosix(stepsDir);
     this.logger = logger;
+  }
+
+  /**
+   * Resolve o runner: valor explicito (cucumber | playwright-bdd) ou, em `auto`, o que o projeto ja usa
+   * (playwright-bdd no package.json/playwright.config; senao Cucumber).
+   */
+  static detectRunner(projectRoot, configured = 'auto') {
+    if (RUNNERS.includes(configured)) return configured;
+    try {
+      const json = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+      const deps = { ...(json.dependencies || {}), ...(json.devDependencies || {}) };
+      if (deps[BDD_PACKAGE]) return 'playwright-bdd';
+      if (deps[CUCUMBER_PACKAGE]) return 'cucumber';
+    } catch {
+      // sem package.json legivel
+    }
+    for (const name of PLAYWRIGHT_CONFIG_FILES) {
+      try {
+        if (/defineBddConfig/.test(fs.readFileSync(path.join(projectRoot, name), 'utf8'))) return 'playwright-bdd';
+      } catch {
+        // proximo
+      }
+    }
+    return 'cucumber';
+  }
+
+  #bdd() {
+    return this.runner === 'playwright-bdd';
   }
 
   #file(relative) {
@@ -56,6 +92,18 @@ class ProjectReadiness {
 
   static #dependencies(json) {
     return { ...(json?.dependencies || {}), ...(json?.devDependencies || {}) };
+  }
+
+  #bddConfigFile() {
+    for (const name of PLAYWRIGHT_CONFIG_FILES) {
+      try {
+        const content = fs.readFileSync(this.#file(name), 'utf8');
+        return { file: name, bdd: /defineBddConfig/.test(content) };
+      } catch {
+        // proximo
+      }
+    }
+    return { file: '', bdd: false };
   }
 
   #hooksFiles() {
@@ -130,21 +178,31 @@ class ProjectReadiness {
     else add('package', 'package.json', 'ok');
 
     const deps = ProjectReadiness.#dependencies(pkg.json);
-    add('cucumber', CUCUMBER_PACKAGE, deps[CUCUMBER_PACKAGE] ? 'ok' : 'missing', deps[CUCUMBER_PACKAGE] ? deps[CUCUMBER_PACKAGE] : 'sera adicionado ao package.json');
-    const playwright = PLAYWRIGHT_PACKAGES.find((name) => deps[name]);
-    add('playwright', 'Playwright', playwright ? 'ok' : 'missing', playwright || 'sera adicionado ao package.json');
+    if (this.#bdd()) {
+      add('bdd', BDD_PACKAGE, deps[BDD_PACKAGE] ? 'ok' : 'missing', deps[BDD_PACKAGE] || 'sera adicionado ao package.json');
+      add('playwright', PLAYWRIGHT_TEST_PACKAGE, deps[PLAYWRIGHT_TEST_PACKAGE] ? 'ok' : 'missing', deps[PLAYWRIGHT_TEST_PACKAGE] || 'sera adicionado ao package.json');
+      const config = this.#bddConfigFile();
+      if (config.file && config.bdd) add('config', 'playwright.config com defineBddConfig', 'ok', config.file);
+      else if (config.file) add('config', 'playwright.config com defineBddConfig', 'warn', `${config.file} nao usa defineBddConfig; ajuste manualmente (nao sera sobrescrito)`);
+      else add('config', 'playwright.config com defineBddConfig', 'missing', 'playwright.config.js sera criado');
+    } else {
+      add('cucumber', CUCUMBER_PACKAGE, deps[CUCUMBER_PACKAGE] ? 'ok' : 'missing', deps[CUCUMBER_PACKAGE] ? deps[CUCUMBER_PACKAGE] : 'sera adicionado ao package.json');
+      const playwright = PLAYWRIGHT_PACKAGES.find((name) => deps[name]);
+      add('playwright', 'Playwright', playwright ? 'ok' : 'missing', playwright || 'sera adicionado ao package.json');
 
-    const config = CUCUMBER_CONFIG_FILES.find((name) => fs.existsSync(this.#file(name)));
-    add('config', 'Configuracao do Cucumber', config ? 'ok' : 'missing', config || 'cucumber.json sera criado');
+      const config = CUCUMBER_CONFIG_FILES.find((name) => fs.existsSync(this.#file(name)));
+      add('config', 'Configuracao do Cucumber', config ? 'ok' : 'missing', config || 'cucumber.json sera criado');
 
-    const hooks = this.#hooksFiles();
-    add('hooks', 'Hooks com this.page', hooks.length ? 'ok' : 'missing', hooks[0] || `${this.supportDir}/hooks.js sera criado`);
+      const hooks = this.#hooksFiles();
+      add('hooks', 'Hooks com this.page', hooks.length ? 'ok' : 'missing', hooks[0] || `${this.supportDir}/hooks.js sera criado`);
 
-    if (deps['playwright-bdd']) {
-      add('bdd', 'playwright-bdd', 'warn', 'os steps gerados usam @cucumber/cucumber; rode com cucumber-js, nao com bddgen');
+      if (deps[BDD_PACKAGE]) {
+        add('bdd', BDD_PACKAGE, 'warn', 'o runner escolhido e Cucumber; para usar bddgen selecione playwright-bdd');
+      }
     }
 
-    const needsInstall = !fs.existsSync(this.#file('node_modules/@cucumber/cucumber/package.json'))
+    const runnerPackage = this.#bdd() ? BDD_PACKAGE : CUCUMBER_PACKAGE;
+    const needsInstall = !fs.existsSync(this.#file(`node_modules/${runnerPackage}/package.json`))
       || !PLAYWRIGHT_PACKAGES.some((name) => fs.existsSync(this.#file(`node_modules/${name}/package.json`)));
     if (needsInstall) add('install', 'Dependencias instaladas', 'warn', 'rode "npm install" no projeto');
     else add('install', 'Dependencias instaladas', 'ok');
@@ -170,32 +228,37 @@ class ProjectReadiness {
     const missing = new Set(before.checks.filter((item) => item.status === 'missing').map((item) => item.id));
 
     // package.json: cria ou acrescenta apenas dependencias/script ausentes.
+    const bdd = this.#bdd();
+    const wanted = bdd
+      ? { [BDD_PACKAGE]: BDD_VERSION, [PLAYWRIGHT_TEST_PACKAGE]: PLAYWRIGHT_VERSION }
+      : { [CUCUMBER_PACKAGE]: CUCUMBER_VERSION, playwright: PLAYWRIGHT_VERSION };
+    const scriptName = bdd ? 'test:bdd' : 'test:cucumber';
+    const scriptCommand = bdd ? 'bddgen && playwright test' : 'cucumber-js';
     const pkg = this.#readPackage();
     if (pkg.error) {
-      warnings.push(`package.json invalido (${pkg.error}): adicione manualmente ${CUCUMBER_PACKAGE} e playwright.`);
+      warnings.push(`package.json invalido (${pkg.error}): adicione manualmente ${Object.keys(wanted).join(' e ')}.`);
     } else if (!pkg.exists) {
       const json = {
         name: ProjectReadiness.#packageName(this.projectRoot),
         version: '1.0.0',
         private: true,
-        scripts: { test: 'cucumber-js' },
-        devDependencies: { [CUCUMBER_PACKAGE]: CUCUMBER_VERSION, playwright: PLAYWRIGHT_VERSION },
+        scripts: { test: scriptCommand },
+        devDependencies: wanted,
       };
       fs.writeFileSync(this.#file('package.json'), `${JSON.stringify(json, null, 2)}\n`, 'utf8');
       created.push('package.json');
     } else {
       const json = pkg.json;
       let changed = false;
-      if (missing.has('cucumber')) {
-        json.devDependencies = { ...(json.devDependencies || {}), [CUCUMBER_PACKAGE]: CUCUMBER_VERSION };
+      for (const [name, version] of Object.entries(wanted)) {
+        const present = name === 'playwright' ? PLAYWRIGHT_PACKAGES.some((pkgName) => ProjectReadiness.#dependencies(json)[pkgName])
+          : ProjectReadiness.#dependencies(json)[name];
+        if (present) continue;
+        json.devDependencies = { ...(json.devDependencies || {}), [name]: version };
         changed = true;
       }
-      if (missing.has('playwright')) {
-        json.devDependencies = { ...(json.devDependencies || {}), playwright: PLAYWRIGHT_VERSION };
-        changed = true;
-      }
-      if (!json.scripts?.['test:cucumber']) {
-        json.scripts = { ...(json.scripts || {}), 'test:cucumber': 'cucumber-js' };
+      if (!json.scripts?.[scriptName]) {
+        json.scripts = { ...(json.scripts || {}), [scriptName]: scriptCommand };
         changed = true;
       }
       if (changed) {
@@ -207,7 +270,10 @@ class ProjectReadiness {
       }
     }
 
-    if (missing.has('config')) {
+    if (bdd && missing.has('config')) {
+      fs.writeFileSync(this.#file('playwright.config.js'), this.bddConfigTemplate(), 'utf8');
+      created.push('playwright.config.js');
+    } else if (!bdd && missing.has('config')) {
       const config = {
         default: {
           paths: [`${this.featureDir}/**/*.feature`],
@@ -251,6 +317,36 @@ class ProjectReadiness {
   static #packageName(projectRoot) {
     const base = path.basename(projectRoot).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-._]+|[-._]+$/g, '');
     return base || 'automacao-playwright';
+  }
+
+  /** playwright.config.js minimo para playwright-bdd (CommonJS, igual aos Pages/steps gerados). */
+  bddConfigTemplate() {
+    return `'use strict';
+
+// Arquivo gerado pelo ${HOOKS_MARKER}.
+// playwright-bdd: "npx bddgen" gera os testes das features e "npx playwright test" os executa.
+// Variaveis: HEADED=1 (janela visivel), BROWSER_CHANNEL=chrome|msedge (navegador instalado).
+const { defineConfig } = require('@playwright/test');
+const { defineBddConfig } = require('playwright-bdd');
+
+const testDir = defineBddConfig({
+  features: '${this.featureDir}/**/*.feature',
+  steps: '${this.stepsDir}/**/*.js',
+});
+
+module.exports = defineConfig({
+  testDir,
+  timeout: 60 * 1000,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: {
+    headless: !process.env.HEADED,
+    ...(process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {}),
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1366, height: 768 },
+    screenshot: 'only-on-failure',
+  },
+});
+`;
   }
 
   /** Hooks minimos: abre o navegador e expoe `this.page` no World do Cucumber. */
@@ -308,4 +404,4 @@ AfterAll(async function () {
   }
 }
 
-module.exports = { ProjectReadiness };
+module.exports = { ProjectReadiness, RUNNERS };

@@ -40,3 +40,24 @@ test('chat do VS Code: Copilot usa code chat, Claude usa URI e Gemini orienta us
   assert.equal(gemini.ok, false);
   assert.equal(calls.length, 2);
 });
+
+test('runner playwright-bdd: steps usam createBdd e a fixture { page }, sem this nem @cucumber/cucumber', () => {
+  const { StepDefinitionGenerator } = require('../src/generator/StepDefinitionGenerator');
+  const { FeatureStepsGenerator } = require('../src/generator/FeatureStepsGenerator');
+  const repository = { findMatch: () => null, hasExpression: () => false };
+  const generic = new StepDefinitionGenerator({
+    stepRepository: repository, catalogImport: './c', generatedPageImport: './g', urlCatalogImport: './u', runner: 'playwright-bdd',
+  }).generate([], 'en').content;
+  assert.match(generic, /createBdd\(\)/);
+  assert.match(generic, /async function \(\{ page \}, label\)/);
+  assert.match(generic, /pageObject\(\{ page \}\)\.clickOn\(label\)/);
+  assert.doesNotMatch(generic, /@cucumber\/cucumber|pageObject\(this\)/);
+
+  const feature = new FeatureStepsGenerator().render({
+    existingContent: null, runner: 'playwright-bdd', pageClass: 'DemoPage', pageImport: '../pages/DemoPage',
+    definitions: [{ keyword: 'When', expression: 'eu faco {string}' }],
+  }).content;
+  assert.match(feature, /require\('playwright-bdd'\)/);
+  assert.match(feature, /async function \(\{ page \}, arg1\)/);
+  assert.match(feature, /throw new Error\('pending'\)/);
+});

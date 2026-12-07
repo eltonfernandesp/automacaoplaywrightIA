@@ -207,9 +207,15 @@ class SkillApplication {
     };
   }
 
+  /** Runner dos testes gerados: cucumber | playwright-bdd (em `auto`, detecta pelo projeto de destino). */
+  get runner() {
+    return ProjectReadiness.detectRunner(this.outputRoot, this.config.runner || 'auto');
+  }
+
   #readiness() {
     const out = this.config.output || {};
     return new ProjectReadiness({
+      runner: this.runner,
       projectRoot: this.outputRoot,
       supportDir: path.dirname(this.config.reuse?.envFilePath || 'tests/support/env.js'),
       featureDir: out.featureDir,
@@ -220,7 +226,7 @@ class SkillApplication {
 
   /** Verificacao rapida (somente leitura) do que falta para executar o Playwright/Cucumber no projeto. */
   checkProject() {
-    return this.#readiness().check();
+    return { runner: this.runner, ...this.#readiness().check() };
   }
 
   /** URLs do env.js do projeto para o campo "1. Gravar" (a ferramenta nao guarda URLs). */
@@ -437,6 +443,7 @@ class SkillApplication {
       catalogImport: './placeholder',
       generatedPageImport: './placeholder',
       urlCatalogImport: urlRegistry.exists ? './placeholder' : '',
+      runner: this.runner,
     });
 
     const feature = this.#renderFeature(plan, flow, meta);
@@ -570,6 +577,7 @@ class SkillApplication {
         catalogImport: PageObjectGenerator.relativeImport(this.stepsDir, catalogPath),
         generatedPageImport: PageObjectGenerator.relativeImport(this.stepsDir, basePagePath),
         urlCatalogImport,
+        runner: this.runner,
       });
     const stepsFile = path.join(this.stepsDir, `ui-generic.${language}.steps.js`);
     const stepResult = stepGeneratorFor(this.#stepRepository()).generate(
@@ -589,6 +597,7 @@ class SkillApplication {
       definitions: featureStepsGenerator.pendingDefinitions(steps, stepResult.reused),
       pageClass: path.basename(pageTarget.featurePageFile, '.js'),
       pageImport: PageObjectGenerator.relativeImport(path.dirname(featureStepsFile), pageTarget.featurePageFile),
+      runner: this.runner,
     });
     if (!plan.steps.exists || featureSteps.added.length) {
       files.push(await this.#write(featureStepsFile, featureSteps.content));
@@ -630,6 +639,7 @@ class SkillApplication {
         envFile: urlRegistry.exists ? this.envFilePath : '',
         envVariable: this.config.reuse?.envVariable || 'QA_SKILL_TARGET_ENV',
         envChanges,
+        runner: this.runner,
       },
     };
 
@@ -668,6 +678,7 @@ class SkillApplication {
       outputRoot: this.outputRoot,
       review,
       setup,
+      runner: this.runner,
       migration,
       pageFile: pageTarget.file,
       specFile,
