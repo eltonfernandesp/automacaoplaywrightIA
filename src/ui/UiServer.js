@@ -97,6 +97,7 @@ class UiServer {
       'POST /api/preview': async (body) => app.preview(body),
       'GET /api/feature': async (query) => app.lookupFeature(query),
       'GET /api/features': async () => ({ features: app.listFeatures() }),
+      'GET /api/project/check': async () => app.checkProject(),
     'GET /api/url': async (query) => app.lookupUrl(query),
     'GET /api/start-urls': async () => app.startUrls(),
       'POST /api/generate': async (body) => app.generate(body),

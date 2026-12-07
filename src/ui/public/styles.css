@@ -486,3 +486,19 @@ label.inline {
   color: #b42318;
   font-weight: 600;
 }
+
+.project-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.project-check .hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.project-check .report {
+  flex-basis: 100%;
+}

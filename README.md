@@ -451,6 +451,23 @@ com o matcher do proprio recorder, sem carregar arquivos de uma automacao extern
 
 ---
 
+## 3.1 Verificacao do projeto de destino
+
+O botao **Verificar projeto** (e a geracao dos artefatos) confere se o projeto tem o necessario para
+executar os cenarios: `package.json`, `@cucumber/cucumber`, Playwright, configuracao do Cucumber e
+hooks que fornecem `this.page`. Ao **gerar**, o que faltar e criado sem sobrescrever nada:
+
+- `package.json` (ou apenas as dependencias/script ausentes, preservando o restante);
+- `cucumber.json` com `paths` e `require` apontando para hooks e steps;
+- `tests/support/hooks.js` (abre o Chromium, expoe `this.page`, tira print em falhas).
+
+A ferramenta **nao instala pacotes**: ao final ela mostra `npm install` e, se faltar o navegador da versao
+do Playwright, `npx playwright install chromium`. Depois execute `npm test` (ou `npx cucumber-js`).
+Variaveis dos hooks: `HEADED=1` (janela visivel) e `BROWSER_CHANNEL=chrome|msedge`.
+Se o projeto usa `playwright-bdd`, a verificacao avisa: os steps gerados usam `@cucumber/cucumber`.
+
+---
+
 ## 4. Rodando o projeto gerado
 
 ```powershell

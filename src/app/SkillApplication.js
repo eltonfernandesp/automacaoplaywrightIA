@@ -17,6 +17,7 @@ const { StepDefinitionGenerator } = require('../generator/StepDefinitionGenerato
 const { PlaywrightSpecGenerator } = require('../generator/PlaywrightSpecGenerator');
 const { StepRepository } = require('../generator/StepRepository');
 const { EnvUrlRegistry } = require('../generator/EnvUrlRegistry');
+const { ProjectReadiness } = require('../generator/ProjectReadiness');
 const { LegacyLayoutMigrator } = require('../generator/LegacyLayoutMigrator');
 const { FeatureLocator, normalizeName } = require('../generator/FeatureLocator');
 const { FeatureStepsGenerator } = require('../generator/FeatureStepsGenerator');
@@ -204,6 +205,22 @@ class SkillApplication {
       envFile: file,
       messages,
     };
+  }
+
+  #readiness() {
+    const out = this.config.output || {};
+    return new ProjectReadiness({
+      projectRoot: this.outputRoot,
+      supportDir: path.dirname(this.config.reuse?.envFilePath || 'tests/support/env.js'),
+      featureDir: out.featureDir,
+      stepsDir: out.featureStepsDir || 'tests/step_definitions',
+      logger: this.logger,
+    });
+  }
+
+  /** Verificacao rapida (somente leitura) do que falta para executar o Playwright/Cucumber no projeto. */
+  checkProject() {
+    return this.#readiness().check();
   }
 
   /** URLs do env.js do projeto para o campo "1. Gravar" (a ferramenta nao guarda URLs). */
@@ -616,6 +633,15 @@ class SkillApplication {
       },
     };
 
+    // 4.1) Pre-requisitos para executar: cria o que faltar (package.json, Cucumber, Playwright, hooks)
+    let setup = null;
+    try {
+      setup = this.#readiness().ensure();
+    } catch (error) {
+      this.logger?.warn(`Verificacao do projeto falhou: ${error.message}`);
+      setup = { created: [], modified: [], warnings: [`Verificacao do projeto falhou: ${error.message}`], checks: [], installCommand: '' };
+    }
+
     // 5) Revisao/reaproveitamento com GitHub Copilot (segundo plano; nao bloqueia a geracao)
     let review = null;
     const reviewEnabled = meta.copilotReview ?? this.config.copilotReview?.enabled ?? true;
@@ -641,6 +667,7 @@ class SkillApplication {
       target: this.#describePlan(plan),
       outputRoot: this.outputRoot,
       review,
+      setup,
       migration,
       pageFile: pageTarget.file,
       specFile,

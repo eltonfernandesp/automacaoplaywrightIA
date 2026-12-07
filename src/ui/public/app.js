@@ -23,6 +23,7 @@ const api = {
   updateActionValue: (id, value) => api.call('/api/actions/update', { id, value }),
   preview: (meta) => api.call('/api/preview', meta),
   generate: (meta) => api.call('/api/generate', meta),
+  projectCheck: () => api.call('/api/project/check'),
   review: (body) => api.call('/api/review', body),
   reviewStatus: () => api.call('/api/review'),
   validateReview: () => api.call('/api/review/validate', {}),
@@ -43,6 +44,8 @@ const ui = {
   language: el('language'),
   projectRoot: el('projectRoot'),
   btnBrowseRoot: el('btnBrowseRoot'),
+  btnProjectCheck: el('btnProjectCheck'),
+  projectCheck: el('projectCheck'),
   featureName: el('featureName'),
   featureHint: el('featureHint'),
   urlHint: el('urlHint'),
@@ -358,6 +361,19 @@ async function refresh() {
   return state;
 }
 
+async function renderProjectCheck() {
+  try {
+    const { checks } = await api.projectCheck();
+    const icons = { ok: 'OK', missing: 'FALTA', warn: 'ATENCAO' };
+    const classes = { ok: 'reused', missing: 'pending', warn: 'pending' };
+    ui.projectCheck.innerHTML = checks.map(
+      (item) => `<div class="${classes[item.status]}">[${icons[item.status]}] ${escapeHtml(item.label)}${item.detail ? ` &mdash; ${escapeHtml(item.detail)}` : ''}</div>`
+    ).join('');
+  } catch (error) {
+    ui.projectCheck.innerHTML = `<div class="pending">${escapeHtml(error.message)}</div>`;
+  }
+}
+
 async function persistProjectRoot() {
   await api.saveConfig({
     language: ui.language.value,
@@ -475,7 +491,13 @@ function renderReport(result) {
   const envUrls = (result.envChanges || []).map(
     (change) => `<div class="reused">env.js: ${escapeHtml(change.status === 'variant' ? `${change.constName}.${change.envToken}` : change.status === 'recordedEnv' ? `${change.accessor}() abre ${change.envToken} por padrao` : `${change.accessor}()`)} &larr; ${escapeHtml(change.url)}</div>`
   );
-  ui.report.innerHTML = [...target, ...files, ...envUrls, ...keptLabels, ...migrated, ...kept, ...reused, ...pending].join('') || 'Sem detalhes.';
+  const setup = [
+    ...(result.setup?.created || []).map((file) => `<div class="file">+ projeto: ${escapeHtml(file)} criado (necessario para executar)</div>`),
+    ...(result.setup?.modified || []).map((file) => `<div class="reused">projeto: ${escapeHtml(file)} atualizado (itens ausentes adicionados)</div>`),
+    ...(result.setup?.warnings || []).map((text) => `<div class="pending">${escapeHtml(text)}</div>`),
+    ...(result.setup?.installCommand ? [`<div class="pending">Execute no projeto: <b>${escapeHtml(result.setup.installCommand)}</b> e depois <b>npx cucumber-js</b></div>`] : []),
+  ];
+  ui.report.innerHTML = [...target, ...files, ...setup, ...envUrls, ...keptLabels, ...migrated, ...kept, ...reused, ...pending].join('') || 'Sem detalhes.';
 }
 
 function bind() {
@@ -545,7 +567,15 @@ function bind() {
     await persistProjectRoot().catch(() => undefined);
     await loadFeatureList();
     scheduleFeatureLookup();
+    renderProjectCheck();
   });
+
+  ui.btnProjectCheck.addEventListener('click', () =>
+    withLoading(ui.btnProjectCheck, 'Verificando...', async () => {
+      await persistProjectRoot().catch(() => undefined);
+      await renderProjectCheck();
+    })
+  );
 
   ui.btnPreview.addEventListener('click', () => withLoading(ui.btnPreview, 'Gerando pre-visualizacao...', previewNow));
 

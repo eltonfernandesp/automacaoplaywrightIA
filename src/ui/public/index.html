@@ -107,6 +107,11 @@
               <input id="projectRoot" type="text" placeholder="C:\\Repos\\meu-projeto-playwright" />
             </span>
           </label>
+          <div class="wide project-check">
+            <button id="btnProjectCheck" type="button" class="ghost">Verificar projeto</button>
+            <span class="hint">Confere package.json, Cucumber, Playwright e hooks. O que faltar e criado ao gerar os artefatos.</span>
+            <div id="projectCheck" class="report" aria-live="polite"></div>
+          </div>
           <label class="inline">
             <input id="copilotEnabled" type="checkbox" checked />
             Revisar com IA (Copilot, Claude ou Gemini) apos gerar (code review + reaproveitamento)
