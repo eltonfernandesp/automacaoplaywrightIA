@@ -136,6 +136,7 @@ class StepDefinitionGenerator {
     if (!items.length) return { content: null, required, reused, fileName };
 
     if (existingContent !== null) {
+      StepDefinitionGenerator.assertRunnerMatches(existingContent, this.runner, fileName);
       if (!/\bfunction\s+pageObject\s*\(|\b(?:const|let|var)\s+pageObject\s*=/.test(existingContent)) {
         throw new Error(`${fileName}: helper pageObject ausente; revise o arquivo existente sem substitui-lo.`);
       }
@@ -207,6 +208,21 @@ class StepDefinitionGenerator {
       '});',
       '',
     ].join('\n');
+  }
+
+  /**
+   * Steps existentes escritos para outro runner (Cucumber x playwright-bdd) nao funcionam no runner atual.
+   * @throws {Error} orientando a remover o arquivo gerado e gerar novamente
+   */
+  static assertRunnerMatches(content, runner, fileName) {
+    const bddFile = /require\(['"]playwright-bdd['"]\)/.test(content);
+    const cucumberFile = /require\(['"]@cucumber\/cucumber['"]\)/.test(content);
+    if (runner === 'playwright-bdd' && cucumberFile && !bddFile) {
+      throw new Error(`${fileName} foi gerado para o Cucumber e o runner atual e playwright-bdd. Remova esse arquivo gerado (ou escolha o runner Cucumber) e gere novamente.`);
+    }
+    if (runner === 'cucumber' && bddFile && !cucumberFile) {
+      throw new Error(`${fileName} foi gerado para o playwright-bdd e o runner atual e Cucumber. Remova esse arquivo gerado (ou escolha o runner playwright-bdd) e gere novamente.`);
+    }
   }
 
   /** Expressoes suportadas nativamente (usado na UI e no README). */

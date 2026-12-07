@@ -61,3 +61,13 @@ test('runner playwright-bdd: steps usam createBdd e a fixture { page }, sem this
   assert.match(feature, /async function \(\{ page \}, arg1\)/);
   assert.match(feature, /throw new Error\('pending'\)/);
 });
+
+test('steps existentes de outro runner bloqueiam a geracao com orientacao clara', () => {
+  const { StepDefinitionGenerator } = require('../src/generator/StepDefinitionGenerator');
+  const repository = { findMatch: () => null, hasExpression: () => false };
+  const old = "const { Given } = require('@cucumber/cucumber');\nfunction pageObject() {}\n";
+  const generator = new StepDefinitionGenerator({ stepRepository: repository, catalogImport: './c', generatedPageImport: './g', runner: 'playwright-bdd' });
+  assert.throws(() => generator.generate([], 'en', old), /gerado para o Cucumber.*playwright-bdd/);
+  const cucumber = new StepDefinitionGenerator({ stepRepository: repository, catalogImport: './c', generatedPageImport: './g' });
+  assert.throws(() => cucumber.generate([], 'en', "const { createBdd } = require('playwright-bdd');\nfunction pageObject() {}\n"), /gerado para o playwright-bdd/);
+});

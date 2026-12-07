@@ -1,6 +1,7 @@
 'use strict';
 
 const { toCucumberExpression } = require('./StepExpression');
+const { StepDefinitionGenerator } = require('./StepDefinitionGenerator');
 
 const KEYWORDS = Object.freeze({ given: 'Given', when: 'When', then: 'Then' });
 
@@ -38,6 +39,9 @@ class FeatureStepsGenerator {
    */
   render({ existingContent, definitions, pageClass, pageImport, runner = 'cucumber' }) {
     const existing = existingContent === null || existingContent === undefined ? null : String(existingContent);
+    if (existing !== null && /\b(?:Given|When|Then)\(/.test(existing)) {
+      StepDefinitionGenerator.assertRunnerMatches(existing, runner, 'O arquivo de steps da feature');
+    }
     const missing = definitions.filter((item) => !existing || !existing.includes(`'${this.#escape(item.expression)}'`));
     const blocks = missing.map((item) => this.#renderPending(item, runner));
 
