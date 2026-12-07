@@ -621,7 +621,7 @@ class SkillApplication {
     const reviewEnabled = meta.copilotReview ?? this.config.copilotReview?.enabled ?? true;
     if (reviewEnabled) {
       try {
-        review = this.startReview({ mode: meta.copilotMode });
+        review = this.startReview({ mode: meta.copilotMode, ai: meta.copilotAi });
       } catch (error) {
         this.logger?.warn(`Revisao do Copilot nao iniciada: ${error.message}`);
         review = { status: 'failed', message: error.message };
@@ -684,7 +684,7 @@ class SkillApplication {
 
   // ------------------------------------------------------ revisao Copilot
   /** Inicia (ou reinicia) a revisao com Copilot sobre a ultima geracao. */
-  startReview({ mode } = {}) {
+  startReview({ mode, ai } = {}) {
     this.#resumeReview();
     if (!this.lastGeneration) throw new Error('Gere os artefatos antes de solicitar a revisao do Copilot.');
     return this.reviewer.start({
@@ -693,6 +693,7 @@ class SkillApplication {
       slug: this.lastGeneration.slug,
       artifacts: this.lastGeneration.artifacts,
       mode: mode || undefined,
+      ai: ai || undefined,
     });
   }
 

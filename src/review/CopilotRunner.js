@@ -6,7 +6,15 @@ const { spawn, spawnSync } = require('child_process');
 
 const IS_WINDOWS = process.platform === 'win32';
 const UNSAFE_CMD_CHARS = /["%\r\n]/;
-const AUTH_ERROR = /no authentication information|not authenticated|authenticate with github|\/login|unauthori[sz]ed|401/i;
+const AUTH_ERROR = /no authentication information|not authenticated|authenticate with github|\/login|unauthori[sz]ed|401|not logged in|login required|api key|GEMINI_API_KEY|please set an auth method/i;
+
+/** IAs suportadas: CLI de cada uma e a extensao correspondente no VS Code. */
+const PROVIDERS = Object.freeze({
+  copilot: { label: 'Copilot', cli: 'copilot', extension: 'github.copilot-chat', login: 'execute "copilot" e use /login' },
+  claude: { label: 'Claude', cli: 'claude', extension: 'anthropic.claude-code', login: 'execute "claude" e faca login' },
+  gemini: { label: 'Gemini', cli: 'gemini', extension: 'google.geminicodeassist', login: 'execute "gemini" e conclua a autenticacao' },
+});
+const PROVIDER_ORDER = Object.freeze(['copilot', 'claude', 'gemini']);
 const MAX_CAPTURE = 2 * 1024 * 1024;
 
 /**
@@ -188,8 +196,33 @@ class CopilotRunner {
     };
   }
 
-  /** Argumentos do Copilot CLI: permite apenas leitura/escrita de arquivos (sem shell). */
-  cliArgs({ prompt, extraDirs = [], shareFile = '' }) {
+  /** Executavel da CLI de uma IA (Claude/Gemini) no PATH; o Copilot usa detect(). */
+  findProviderCli(provider) {
+    const meta = PROVIDERS[provider];
+    return meta ? this.find(meta.cli) : null;
+  }
+
+  /** Extensoes instaladas no VS Code (ids em minusculas); vazio se nao for possivel listar. */
+  async listExtensions(executable) {
+    const result = await this.run(executable, ['--list-extensions'], { timeoutMs: 30000 });
+    if (result.code !== 0) return new Set();
+    return new Set(String(result.output).split(/\r?\n/).map((line) => line.trim().toLowerCase()).filter(Boolean));
+  }
+
+  /** Argumentos da CLI da IA: permite apenas leitura/escrita de arquivos (sem shell). */
+  cliArgs({ prompt, extraDirs = [], shareFile = '', provider = 'copilot' }) {
+    if (provider === 'claude') {
+      const args = ['-p', prompt, '--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash'];
+      for (const dir of extraDirs) args.push('--add-dir', dir);
+      if (this.model) args.push('--model', this.model);
+      return args;
+    }
+    if (provider === 'gemini') {
+      const args = ['-p', prompt, '--approval-mode', 'auto_edit'];
+      for (const dir of extraDirs) args.push('--include-directories', dir);
+      if (this.model) args.push('-m', this.model);
+      return args;
+    }
     const args = [
       '-p',
       prompt,
@@ -209,8 +242,8 @@ class CopilotRunner {
   /**
    * @returns {Promise<{ok: boolean, code: number|null, output: string, timedOut: boolean, authError: boolean, error?: string}>}
    */
-  async runCli({ executable, prompt, cwd, extraDirs, shareFile, timeoutMs, onOutput, signal }) {
-    const result = await this.run(executable, this.cliArgs({ prompt, extraDirs, shareFile }), {
+  async runCli({ executable, prompt, cwd, extraDirs, shareFile, timeoutMs, onOutput, signal, provider = 'copilot' }) {
+    const result = await this.run(executable, this.cliArgs({ prompt, extraDirs, shareFile, provider }), {
       cwd,
       timeoutMs,
       onOutput,
@@ -228,12 +261,19 @@ class CopilotRunner {
   }
 
   /** Abre a revisao no Copilot Chat (modo agente) do VS Code, com os arquivos como contexto. */
-  async openInVsCode({ executable, prompt, cwd, attachFiles = [], signal }) {
-    const args = ['chat', '-m', 'agent'];
-    for (const file of attachFiles) {
-      if (file && fs.existsSync(file)) args.push('-a', file);
+  async openInVsCode({ executable, prompt, cwd, attachFiles = [], signal, provider = 'copilot' }) {
+    if (provider === 'gemini') {
+      return { ok: false, code: null, output: '', error: 'o Gemini nao tem integracao por linha de comando com o chat do VS Code; use o canal CLI' };
     }
-    args.push(prompt);
+    let args = ['chat', '-m', 'agent'];
+    if (provider === 'claude') {
+      args = ['--open-url', `vscode://anthropic.claude-code/open?prompt=${encodeURIComponent(prompt)}`];
+    } else {
+      for (const file of attachFiles) {
+        if (file && fs.existsSync(file)) args.push('-a', file);
+      }
+      args.push(prompt);
+    }
     const result = await this.run(executable, args, { cwd, timeoutMs: 60000, signal });
     return {
       ok: result.code === 0 && !result.timedOut && !result.error,
@@ -244,4 +284,4 @@ class CopilotRunner {
   }
 }
 
-module.exports = { CopilotRunner, findExecutable, buildSpawnSpec, runProcess, quoteForCmd };
+module.exports = { CopilotRunner, PROVIDERS, PROVIDER_ORDER, findExecutable, buildSpawnSpec, runProcess, quoteForCmd };

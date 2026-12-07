@@ -8,7 +8,7 @@ const { spawnSync } = require('child_process');
 const { ReuseAnalyzer, parseGeneratedSelectors, INFRA_FILES } = require('./ReuseAnalyzer');
 const { validatePathContainment } = require('../utils/path-validator');
 const { CopilotPromptBuilder } = require('./CopilotPromptBuilder');
-const { CopilotRunner } = require('./CopilotRunner');
+const { CopilotRunner, PROVIDERS, PROVIDER_ORDER } = require('./CopilotRunner');
 const { CucumberDryRun } = require('./CucumberDryRun');
 const { StepRepository } = require('../generator/StepRepository');
 const { PageObjectGenerator } = require('../generator/PageObjectGenerator');
@@ -150,6 +150,7 @@ class CopilotReviewService {
     return {
       enabled: true,
       mode: Mode.AUTO,
+      ai: 'auto',
       timeoutSeconds: 900,
       model: '',
       cliPath: '',
@@ -338,8 +339,9 @@ class CopilotReviewService {
    * @param {string} params.slug
    * @param {{pageFile: string, featureFile: string, stepsFile?: string, pagesDir: string, supportDir?: string, stepsDir: string, featureDir: string}} params.artifacts
    * @param {string} [params.mode] sobrescreve o modo configurado
+   * @param {string} [params.ai] auto | copilot | claude | gemini
    */
-  start({ projectRoot, sessionsDir, slug, artifacts, mode }) {
+  start({ projectRoot, sessionsDir, slug, artifacts, mode, ai }) {
     this.resumePending({ projectRoot, sessionsDir });
     if (this.hasPendingValidation) throw new Error('Valide a revisao pendente antes de iniciar outra revisao.');
     if (this.isRunning) throw new Error('Ja existe uma revisao do Copilot em andamento. Aguarde a conclusao.');
@@ -362,6 +364,8 @@ class CopilotReviewService {
     const normalized = { ...safeArtifacts, supportDir: safeArtifacts.supportDir || safeArtifacts.pagesDir };
     this.#editableDirs(projectRoot, normalized, settings);
     const effectiveMode = String(mode || settings.mode || Mode.AUTO).toLowerCase();
+    const effectiveAi = String(ai || settings.ai || 'auto').toLowerCase();
+    if (effectiveAi !== 'auto' && !PROVIDERS[effectiveAi]) throw new Error(`IA desconhecida: ${effectiveAi}.`);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const baseName = validatePathContainment(
       sessionsDir,
@@ -373,6 +377,8 @@ class CopilotReviewService {
       sessionsDir,
       status: 'running',
       mode: effectiveMode,
+      ai: effectiveAi,
+      provider: null,
       channel: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
@@ -392,7 +398,7 @@ class CopilotReviewService {
     };
     this.controller = new AbortController();
     this.controller = new AbortController();
-    this.promise = this.#execute({ projectRoot, artifacts: normalized, settings, mode: effectiveMode }).catch((error) => {
+    this.promise = this.#execute({ projectRoot, artifacts: normalized, settings, mode: effectiveMode, ai: effectiveAi }).catch((error) => {
       if (error === this.controller.signal.reason) return;
       if (this.controller.signal.aborted) throw error;
       this.logger?.error?.('Revisao do Copilot falhou:', error.message);
@@ -401,7 +407,7 @@ class CopilotReviewService {
     return this.status();
   }
 
-  async #execute({ projectRoot, artifacts, settings, mode }) {
+  async #execute({ projectRoot, artifacts, settings, mode, ai = 'auto' }) {
     const job = this.job;
     const promptFile = validatePathContainment(job.sessionsDir, job.promptFile);
     const analysisFile = validatePathContainment(job.sessionsDir, job.analysisFile);
@@ -449,48 +455,69 @@ class CopilotReviewService {
 
     const tryCli = mode === Mode.CLI || mode === Mode.AUTO;
     const tryVsCode = mode === Mode.VSCODE || mode === Mode.AUTO;
+    const providers = ai === 'auto' ? PROVIDER_ORDER : [ai];
+    const names = providers.map((provider) => PROVIDERS[provider].label).join('/');
 
-    if (tryCli && available.cli) {
-      job.channel = 'cli';
-      const outcome = await this.#runCli({ runner, executable: available.cli, projectRoot, artifacts, prompt: shortPrompt, settings });
-      if (outcome !== 'fallback') return undefined;
-      if (!tryVsCode) return undefined;
-    } else if (mode === Mode.CLI) {
-      return this.#finish('unavailable', 'Copilot CLI nao encontrado no PATH. Instale com "npm i -g @github/copilot" ou use o modo VS Code.', {
-        channel: 'cli',
-      });
+    if (tryCli) {
+      for (const provider of providers) {
+        const executable = provider === 'copilot' ? available.cli : runner.findProviderCli?.(provider);
+        if (!executable) continue;
+        job.channel = 'cli';
+        job.provider = provider;
+        const outcome = await this.#runCli({ runner, executable, projectRoot, artifacts, prompt: shortPrompt, settings, provider });
+        if (outcome !== 'fallback') return undefined;
+      }
+      if (mode === Mode.CLI) {
+        return this.#finish('unavailable', `CLI de ${names} nao encontrada no PATH (ou nao autenticada). Instale/autentique a CLI ou use o modo VS Code.`, {
+          channel: 'cli',
+        });
+      }
     }
 
     if (tryVsCode && available.vscode) {
+      const provider = await this.#vscodeProvider(runner, available.vscode, providers);
+      const label = PROVIDERS[provider].label;
       await this.#prepareValidation({ projectRoot, artifacts, settings });
       job.channel = 'vscode';
-      job.message = 'Abrindo revisao no Copilot Chat do VS Code...';
+      job.provider = provider;
+      job.message = `Abrindo revisao no ${label} do VS Code...`;
       const result = await runner.openInVsCode({
         signal: this.controller.signal,
         executable: available.vscode,
+        provider,
         // Caminho absoluto: a janela do VS Code pode nao estar com o projeto aberto.
         prompt: `Leia o arquivo ${toPosix(promptFile)} e execute integralmente as instrucoes dele no projeto ${toPosix(projectRoot)}.`,
         cwd: projectRoot,
         attachFiles: [promptFile],
       });
       this.controller.signal.throwIfAborted();
-      await this.#appendLog(`[vscode] exit=${result.code}\n${result.output}`);
+      await this.#appendLog(`[vscode:${provider}] exit=${result.code}\n${result.output}`);
       if (!result.ok) {
-        return this.#finish('failed', `Nao foi possivel abrir o Copilot Chat no VS Code: ${result.error || `codigo ${result.code}`}.`, {
+        this.#saveCheckpoint(false);
+        this.pendingValidation = null;
+        return this.#finish('failed', `Nao foi possivel abrir ${provider === 'copilot' ? 'o Copilot Chat' : `o ${label}`} no VS Code: ${result.error || `codigo ${result.code}`}.`, {
           errors: [result.error || result.output].filter(Boolean),
         });
       }
       return this.#finish(
         'dispatched',
-        'Revisao enviada ao VS Code. Ao terminar as edicoes, clique em Validar revisao; novas geracoes ficam bloqueadas ate a validacao.'
+        `Revisao enviada ao ${label} no VS Code. Ao terminar as edicoes, clique em Validar revisao; novas geracoes ficam bloqueadas ate a validacao.`
       );
     }
 
     const previous = job.errors.length ? ` (${job.errors.join(' | ')})` : '';
     return this.#finish(
       'unavailable',
-      `GitHub Copilot nao disponivel (CLI "copilot" ou VS Code "code" no PATH)${previous}. Analise e prompt gravados para uso manual.`
+      `Nenhuma IA disponivel (${names}: CLI ou VS Code "code" no PATH)${previous}. Analise e prompt gravados para uso manual.`
     );
+  }
+
+  /** Escolhe a IA do VS Code: a primeira da lista com extensao instalada (Gemini nao tem integracao de chat via CLI). */
+  async #vscodeProvider(runner, executable, providers) {
+    if (providers.length === 1) return providers[0];
+    const extensions = typeof runner.listExtensions === 'function' ? await runner.listExtensions(executable) : new Set();
+    const installed = providers.find((provider) => provider !== 'gemini' && extensions.has(PROVIDERS[provider].extension));
+    return installed || (providers.includes('copilot') ? 'copilot' : providers[0]);
   }
 
   #reviewContext(projectRoot, artifacts) {
@@ -508,17 +535,19 @@ class CopilotReviewService {
   }
 
   /** @returns {Promise<'done'|'fallback'>} */
-  async #runCli({ runner, executable, projectRoot, artifacts, prompt, settings }) {
+  async #runCli({ runner, executable, projectRoot, artifacts, prompt, settings, provider = 'copilot' }) {
+    const meta = PROVIDERS[provider];
     const job = this.job;
     const promptFile = validatePathContainment(job.sessionsDir, job.promptFile);
     const context = await this.#prepareValidation({ projectRoot, artifacts, settings });
     const { editableDirs, snapshot, baseline } = context;
     const gitBefore = this.#gitState(projectRoot);
 
-    job.message = 'Copilot CLI integrando e revisando o codigo...';
+    job.message = `${meta.label} CLI integrando e revisando o codigo...`;
     const extraDirs = [path.dirname(promptFile)].filter((dir) => !isInside(projectRoot, dir));
     const result = await runner.runCli({
       signal: this.controller.signal,
+      provider,
       executable,
       prompt,
       cwd: projectRoot,
@@ -542,20 +571,20 @@ class CopilotReviewService {
       const reason = result.timedOut
         ? `tempo limite de ${settings.timeoutSeconds}s excedido`
         : result.authError
-          ? 'Copilot CLI nao autenticado (execute "copilot" e use /login)'
+          ? `${meta.label} CLI nao autenticada (${meta.login})`
           : result.error || `codigo de saida ${result.code}`;
-      job.errors.push(`CLI: ${reason}`);
+      job.errors.push(`${meta.label} CLI: ${reason}`);
       if (result.authError && job.mode === Mode.AUTO) {
         this.#saveCheckpoint(false);
         this.pendingValidation = null;
-        this.logger?.warn?.(`Copilot CLI indisponivel (${reason}). Tentando o Copilot Chat do VS Code.`);
+        this.logger?.warn?.(`${meta.label} CLI indisponivel (${reason}). Tentando a proxima opcao.`);
         return 'fallback';
       }
-      this.#finish('failed', `Copilot CLI falhou: ${reason}.${restored ? ' Arquivos restaurados.' : ''}`);
+      this.#finish('failed', `${meta.label} CLI falhou: ${reason}.${restored ? ' Arquivos restaurados.' : ''}`);
       return 'done';
     }
 
-    job.message = 'Validando alteracoes do Copilot...';
+    job.message = `Validando alteracoes do ${meta.label}...`;
     const validationErrors = this.#validationErrors(context);
     const removedFiles = validationErrors.length || artifacts.keepPage ? [] : this.#removeEmptyPage(artifacts.pageFile, artifacts.pagesDir);
 
@@ -574,7 +603,7 @@ class CopilotReviewService {
 
     if (validationErrors.length) {
       this.#restore(snapshot, editableDirs, artifacts, projectRoot);
-      this.#finish('reverted', 'Alteracoes do Copilot desfeitas: a validacao encontrou problemas.', { errors: validationErrors });
+      this.#finish('reverted', `Alteracoes do ${meta.label} desfeitas: a validacao encontrou problemas.`, { errors: validationErrors });
       return 'done';
     }
 

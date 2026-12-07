@@ -63,6 +63,7 @@ const ui = {
   btnGenerate: el('btnGenerate'),
   copilotEnabled: el('copilotEnabled'),
   copilotMode: el('copilotMode'),
+  copilotAi: el('copilotAi'),
   btnReview: el('btnReview'),
   btnValidateReview: el('btnValidateReview'),
   reviewStatus: el('reviewStatus'),
@@ -192,6 +193,7 @@ function meta() {
     language: ui.language.value,
     copilotReview: ui.copilotEnabled.checked,
     copilotMode: ui.copilotMode.value,
+    copilotAi: ui.copilotAi.value,
   };
 }
 
@@ -336,6 +338,7 @@ function applyConfig(config) {
   ui.language.value = config.language || 'en';
   ui.copilotEnabled.checked = config.copilotReview?.enabled !== false;
   ui.copilotMode.value = config.copilotReview?.mode || 'auto';
+  ui.copilotAi.value = config.copilotReview?.ai || 'auto';
 }
 
 function escapeHtml(value) {
@@ -360,7 +363,7 @@ async function persistProjectRoot() {
     language: ui.language.value,
     browserChannel: ui.browserChannel.value,
     output: { projectRoot: ui.projectRoot.value.trim() },
-    copilotReview: { enabled: ui.copilotEnabled.checked, mode: ui.copilotMode.value },
+    copilotReview: { enabled: ui.copilotEnabled.checked, mode: ui.copilotMode.value, ai: ui.copilotAi.value },
   });
 }
 
@@ -568,9 +571,9 @@ function bind() {
   );
 
   ui.btnReview.addEventListener('click', () =>
-    withLoading(ui.btnReview, 'Enviando ao Copilot...', async () => {
+    withLoading(ui.btnReview, 'Enviando a IA...', async () => {
       await persistProjectRoot();
-      const job = await api.review({ mode: ui.copilotMode.value });
+      const job = await api.review({ mode: ui.copilotMode.value, ai: ui.copilotAi.value });
       renderReview(job);
       watchReview();
     })

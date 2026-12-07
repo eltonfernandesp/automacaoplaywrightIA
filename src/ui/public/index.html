@@ -109,14 +109,23 @@
           </label>
           <label class="inline">
             <input id="copilotEnabled" type="checkbox" checked />
-            Revisar com GitHub Copilot apos gerar (code review + reaproveitamento)
+            Revisar com IA (Copilot, Claude ou Gemini) apos gerar (code review + reaproveitamento)
           </label>
           <label>
-            Canal do Copilot
+            IA
+            <select id="copilotAi">
+              <option value="auto">Automatica (a que estiver disponivel: Copilot, Claude ou Gemini)</option>
+              <option value="copilot">GitHub Copilot</option>
+              <option value="claude">Claude (Claude Code)</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </label>
+          <label>
+            Canal da IA
             <select id="copilotMode">
-              <option value="auto">Automatico (CLI, senao Copilot Chat do VS Code)</option>
-              <option value="cli">Copilot CLI (aplica e valida sozinho)</option>
-              <option value="vscode">Copilot Chat do VS Code (QA aprova)</option>
+              <option value="auto">Automatico (CLI, senao chat do VS Code)</option>
+              <option value="cli">CLI da IA (aplica e valida sozinho)</option>
+              <option value="vscode">Chat do VS Code (QA aprova)</option>
               <option value="analysis">Somente analise de reuso (sem IA)</option>
             </select>
           </label>
