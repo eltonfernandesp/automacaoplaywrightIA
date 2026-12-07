@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<!-- Desenvolvido por Elton Fernandes - QA -->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Automation Playwright Recorder Gherkin</title>
+    <link rel="icon" type="image/svg+xml" href="/playwright-logo.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo"><img src="/playwright-logo.svg" alt="Playwright" /></span>
+        <div>
+          <h1>Automation Playwright Recorder Gherkin</h1>
+          <p>Grave o teste manual. Receba Gherkin + Playwright reutilizavel.</p>
+        </div>
+      </div>
+      <div class="status" id="status">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Parado</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <h2>1. Gravar</h2>
+        <div class="grid">
+          <label>
+            URL inicial
+            <input id="startUrl" type="text" list="startUrlList" placeholder="https://minha-aplicacao (URLs do env.js do projeto)" autocomplete="off" />
+            <datalist id="startUrlList"></datalist>
+            <small id="urlHint" class="feature-hint" aria-live="polite"></small>
+          </label>
+          <label>
+            Navegador
+            <select id="browserChannel">
+              <option value="msedge">Microsoft Edge</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="">Chromium (Playwright)</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="btnStart" class="primary">Iniciar gravacao</button>
+          <button id="btnStop" class="danger" disabled>Parar</button>
+          <button id="btnClear" class="ghost">Limpar acoes</button>
+        </div>
+        <p class="hint">
+          Etapas de senha sao gravadas como ${ENV:QA_SKILL_PASSWORD}, sem capturar a senha real. Configure QA_SKILL_PASSWORD no projeto de destino.
+        </p>
+        <p class="hint">
+          No navegador aberto, use o painel <strong>QA SKILL</strong> no canto inferior direito para
+          alternar entre <em>Gravando</em> e <em>Validando</em> (clique em um elemento para criar um
+          <em>Then</em>), pausar ou validar a URL atual.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>2. Acoes capturadas <span class="badge" id="actionCount">0</span></h2>
+        <div class="table-wrapper">
+          <table id="actionsTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Tipo</th>
+                <th>Elemento</th>
+                <th>Valor</th>
+                <th>Seletor</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3. Cenario</h2>
+        <div class="grid">
+          <label>
+            Feature
+            <input id="featureName" type="text" placeholder="DEMO - Pedidos" autocomplete="off" list="featureList" />
+            <datalist id="featureList"></datalist>
+            <small id="featureHint" class="feature-hint" aria-live="polite"></small>
+          </label>
+          <label>
+            Cenario
+            <input id="scenarioName" type="text" placeholder="Criar pedido com sucesso" />
+          </label>
+          <label>
+            Tags
+            <input id="tags" type="text" placeholder="@Regression @Pedidos" />
+          </label>
+          <label>
+            Idioma do Gherkin
+            <select id="language">
+              <option value="en">Ingles (Given/When/Then)</option>
+              <option value="pt">Portugues (Dado/Quando/Entao)</option>
+            </select>
+          </label>
+          <label class="wide">
+            Projeto Playwright de destino (vazio = pasta workspace da ferramenta)
+            <input id="projectRoot" type="text" placeholder="C:\\Repos\\meu-projeto-playwright" />
+          </label>
+          <label class="inline">
+            <input id="copilotEnabled" type="checkbox" checked />
+            Revisar com GitHub Copilot apos gerar (code review + reaproveitamento)
+          </label>
+          <label>
+            Canal do Copilot
+            <select id="copilotMode">
+              <option value="auto">Automatico (CLI, senao Copilot Chat do VS Code)</option>
+              <option value="cli">Copilot CLI (aplica e valida sozinho)</option>
+              <option value="vscode">Copilot Chat do VS Code (QA aprova)</option>
+              <option value="analysis">Somente analise de reuso (sem IA)</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="btnPreview" class="ghost">Pre-visualizar</button>
+          <button id="btnGenerate" class="primary">Gerar artefatos</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>4. Resultado</h2>
+        <pre id="preview" class="preview">Nenhuma pre-visualizacao ainda.</pre>
+        <div id="report" class="report"></div>
+        <div class="review-box">
+          <div class="review-head">
+            <strong>Revisao GitHub Copilot</strong>
+            <span id="reviewStatus" class="review-status">-</span>
+            <button id="btnReview" class="ghost">Revisar novamente com Copilot</button>
+            <button id="btnValidateReview" class="primary" hidden>Validar revisao</button>
+          </div>
+          <div id="reviewDetails" class="report"></div>
+          <pre id="reviewReport" class="preview review-report" hidden></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span id="outputRoot"></span>
+      <span id="toast" class="toast"></span>
+    </footer>
+
+    <div id="loadingOverlay" class="loading-overlay" role="status" aria-live="polite" hidden>
+      <div class="loading-box">
+        <span class="spinner large" aria-hidden="true"></span>
+        <strong id="loadingTitle">Aguarde...</strong>
+        <small id="loadingElapsed"></small>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

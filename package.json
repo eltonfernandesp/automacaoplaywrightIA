@@ -1,0 +1,42 @@
+{
+  "name": "qa-skill-recorder",
+  "version": "1.0.0",
+  "author": "Elton Fernandes - QA",
+  "private": true,
+  "description": "Grava acoes de UI, converte em Gherkin (Given/When/Then) e gera Page Objects + Step Definitions Playwright reutilizaveis.",
+  "main": "bin/qa-skill.js",
+  "bin": {
+    "qa-skill": "bin/qa-skill.js"
+  },
+  "scripts": {
+    "start": "node bin/qa-skill.js",
+    "test": "node --test test/*.test.js",
+    "smoke": "node scripts/smoke.js",
+    "validate": "node scripts/validate-feature.js",
+    "vendor": "node scripts/vendor-playwright.js",
+    "build": "node scripts/build-portable.js",
+    "build:exe": "node scripts/build-exe.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.59.1"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.6.0"
+  },
+  "pkg": {
+    "scripts": [
+      "src/**/*.js",
+      "bin/**/*.js"
+    ],
+    "assets": [
+      "src/ui/public/**/*",
+      "qa-skill.config.json",
+      "node_modules/playwright-core/**/*"
+    ],
+    "targets": [
+      "node20-win-x64"
+    ],
+    "outputPath": "dist"
+  },
+  "license": "ISC"
+}
