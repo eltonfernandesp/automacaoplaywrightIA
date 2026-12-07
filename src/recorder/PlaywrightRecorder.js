@@ -25,6 +25,42 @@ function resolvePlaywright() {
   throw new Error(`Playwright nao encontrado. Tentativas -> ${errors.join(' | ')}`);
 }
 
+const firstLine = (message) => String(message || '').split('\n')[0];
+
+/** Chromium baixado pelo Playwright (mais novo primeiro), para quando Chrome/Edge nao abrem. */
+function findCachedChromium() {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const base = process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0'
+    ? process.env.PLAYWRIGHT_BROWSERS_PATH
+    : process.platform === 'win32'
+      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : process.platform === 'darwin'
+        ? path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
+        : path.join(os.homedir(), '.cache', 'ms-playwright');
+  let dirs;
+  try {
+    dirs = fs.readdirSync(base).filter((name) => /^chromium-\d+$/.test(name))
+      .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  } catch (_) {
+    return [];
+  }
+  const relatives = process.platform === 'win32'
+    ? [['chrome-win64', 'chrome.exe'], ['chrome-win', 'chrome.exe']]
+    : process.platform === 'darwin'
+      ? ['mac-x64', 'mac-arm64'].map((d) => [`chrome-${d}`, 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'])
+      : [['chrome-linux64', 'chrome'], ['chrome-linux', 'chrome']];
+  const found = [];
+  for (const dir of dirs) {
+    for (const rel of relatives) {
+      const candidate = path.join(base, dir, ...rel);
+      if (fs.existsSync(candidate)) found.push(candidate);
+    }
+  }
+  return found;
+}
+
 /** Implementacao do port Recorder usando Playwright + script injetado. */
 class PlaywrightRecorder extends Recorder {
   /**
@@ -128,18 +164,29 @@ class PlaywrightRecorder extends Recorder {
       const browser = await chromium.launch(channel ? { ...options, channel } : options);
       return { browser, channel: channel || 'chromium' };
     } catch (error) {
-      this.logger?.warn(`Canal "${channel || 'chromium'}" indisponivel (${error.message}). Tentando fallbacks.`);
+      const failures = [`${channel || 'chromium'}: ${firstLine(error.message)}`];
+      this.logger?.warn(`Canal "${channel || 'chromium'}" indisponivel (${firstLine(error.message)}). Tentando fallbacks.`);
       for (const fallback of ['chrome', 'msedge', undefined]) {
         if (fallback === channel) continue;
         try {
           const browser = await chromium.launch(fallback ? { ...options, channel: fallback } : options);
           return { browser, channel: fallback || 'chromium' };
-        } catch (_) {
-          /* tenta o proximo */
+        } catch (fallbackError) {
+          failures.push(`${fallback || 'chromium'}: ${firstLine(fallbackError.message)}`);
+        }
+      }
+      // Ultimo recurso: Chromium de teste ja baixado pelo Playwright (cache ms-playwright).
+      for (const cached of findCachedChromium()) {
+        try {
+          const browser = await chromium.launch({ ...options, executablePath: cached });
+          return { browser, channel: 'chromium-cache' };
+        } catch (cacheError) {
+          failures.push(`${cached}: ${firstLine(cacheError.message)}`);
         }
       }
       throw new Error(
-        'Nenhum navegador Chromium/Edge/Chrome encontrado. Instale o Google Chrome ou o Microsoft Edge, ou defina QA_SKILL_BROWSER_PATH com o caminho do executavel.'
+        'Nao foi possivel abrir nenhum navegador. Instale o Google Chrome ou o Microsoft Edge, rode "npx playwright install chromium", ' +
+          `ou defina QA_SKILL_BROWSER_PATH com o caminho do executavel. Detalhes: ${failures.join(' | ')}`
       );
     }
   }

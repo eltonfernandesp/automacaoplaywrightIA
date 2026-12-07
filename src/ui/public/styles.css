@@ -129,6 +129,21 @@ label.wide {
   grid-column: 1 / -1;
 }
 
+.path-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.path-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.path-row button {
+  white-space: nowrap;
+}
+
 .feature-hint {
   display: flex;
   flex-direction: column;

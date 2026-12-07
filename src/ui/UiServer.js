@@ -6,6 +6,7 @@ const path = require('path');
 const { randomBytes, timingSafeEqual } = require('crypto');
 const { getAssetsDir, getToolDir } = require('../infra/ConfigLoader');
 const { normalizeServerPort } = require('../infra/ServerPort');
+const { pickFolder } = require('../infra/FolderPicker');
 
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -54,6 +55,13 @@ class UiServer {
     const app = this.app;
     return {
       'GET /api/instance': async () => ({ toolDir: getToolDir() }),
+      'POST /api/pick-folder': async (body) => {
+        try {
+          return { path: await pickFolder(body?.initialPath) };
+        } catch (error) {
+          throw new Error(`Nao foi possivel abrir o seletor de pasta (${error.message}). Digite o caminho manualmente.`);
+        }
+      },
       'POST /api/session/new': async () => {
         if (this.newSession) throw new Error('Uma nova sessao ja esta sendo iniciada.');
         if (this.activeMutations) throw new Error('Aguarde a operacao em andamento antes de iniciar uma nova sessao.');

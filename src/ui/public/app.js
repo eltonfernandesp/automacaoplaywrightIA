@@ -42,6 +42,7 @@ const ui = {
   browserChannel: el('browserChannel'),
   language: el('language'),
   projectRoot: el('projectRoot'),
+  btnBrowseRoot: el('btnBrowseRoot'),
   featureName: el('featureName'),
   featureHint: el('featureHint'),
   urlHint: el('urlHint'),
@@ -524,6 +525,19 @@ function bind() {
   for (const input of [ui.featureName, ui.scenarioName]) input.addEventListener('input', scheduleFeatureLookup);
   ui.startUrl.addEventListener('input', scheduleUrlLookup);
   ui.language.addEventListener('change', scheduleFeatureLookup);
+  ui.btnBrowseRoot.addEventListener('click', () =>
+    withLoading(ui.btnBrowseRoot, 'Aguardando...', async () => {
+      try {
+        const { path } = await api.call('/api/pick-folder', { initialPath: ui.projectRoot.value.trim() });
+        if (path) {
+          ui.projectRoot.value = path;
+          ui.projectRoot.dispatchEvent(new Event('change'));
+        }
+      } catch (error) {
+        toast(error.message);
+      }
+    })
+  );
   ui.projectRoot.addEventListener('change', async () => {
     await persistProjectRoot().catch(() => undefined);
     await loadFeatureList();

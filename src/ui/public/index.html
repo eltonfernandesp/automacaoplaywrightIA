@@ -102,7 +102,10 @@
           </label>
           <label class="wide">
             Projeto Playwright de destino (vazio = pasta workspace da ferramenta)
-            <input id="projectRoot" type="text" placeholder="C:\\Repos\\meu-projeto-playwright" />
+            <span class="path-row">
+              <button id="btnBrowseRoot" type="button" class="ghost">Procurar...</button>
+              <input id="projectRoot" type="text" placeholder="C:\\Repos\\meu-projeto-playwright" />
+            </span>
           </label>
           <label class="inline">
             <input id="copilotEnabled" type="checkbox" checked />
